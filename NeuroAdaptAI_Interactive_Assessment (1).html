@@ -1,0 +1,2819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NeuroAdapt AI – Performance Drift Detection Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;600;900&family=Exo+2:wght@300;400;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  :root {
+    --cyan: #00f5ff;
+    --cyan-dim: #00c4cc;
+    --cyan-glow: rgba(0,245,255,0.15);
+    --cyan-border: rgba(0,245,255,0.3);
+    --bg: #020b12;
+    --bg2: #061520;
+    --bg3: #0a1e2e;
+    --panel: rgba(6,21,32,0.95);
+    --text: #c8e8f0;
+    --text-dim: #4a7a8a;
+    --red: #ff2d55;
+    --red-dim: rgba(255,45,85,0.2);
+    --green: #39ff14;
+    --orange: #ff9500;
+    --warn: #ffcc00;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Exo 2', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* Animated grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,245,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,245,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  body::after {
+    content: '';
+    position: fixed;
+    top: -50%;
+    left: -50%;
+    width: 200%;
+    height: 200%;
+    background: radial-gradient(ellipse at 60% 40%, rgba(0,100,140,0.08) 0%, transparent 60%),
+                radial-gradient(ellipse at 20% 80%, rgba(0,50,80,0.06) 0%, transparent 50%);
+    pointer-events: none;
+    z-index: 0;
+    animation: bgPulse 8s ease-in-out infinite alternate;
+  }
+
+  @keyframes bgPulse {
+    from { opacity: 0.6; }
+    to { opacity: 1; }
+  }
+
+  .app-wrapper {
+    position: relative;
+    z-index: 1;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px;
+  }
+
+  /* Header */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 0 30px;
+    border-bottom: 1px solid var(--cyan-border);
+    margin-bottom: 30px;
+  }
+
+  .logo-block { display: flex; align-items: center; gap: 16px; }
+
+  .logo-icon {
+    width: 44px; height: 44px;
+    border: 2px solid var(--cyan);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 16px var(--cyan-glow), inset 0 0 16px var(--cyan-glow);
+    animation: iconPulse 3s ease-in-out infinite;
+  }
+
+  @keyframes iconPulse {
+    0%,100% { box-shadow: 0 0 16px var(--cyan-glow), inset 0 0 16px var(--cyan-glow); }
+    50% { box-shadow: 0 0 30px rgba(0,245,255,0.4), inset 0 0 20px rgba(0,245,255,0.3); }
+  }
+
+  .logo-icon svg { width:22px; height:22px; }
+
+  h1 {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.3rem;
+    font-weight: 900;
+    color: var(--cyan);
+    letter-spacing: 0.1em;
+    text-shadow: 0 0 20px rgba(0,245,255,0.5);
+  }
+  h1 span { color: var(--text); font-weight: 400; }
+
+  .header-status {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    text-align: right;
+    line-height: 1.6;
+  }
+
+  .status-dot {
+    display: inline-block; width: 6px; height: 6px;
+    border-radius: 50%; background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    margin-right: 6px;
+    animation: blink 2s steps(1) infinite;
+  }
+
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  /* Stage indicator */
+  .stage-nav {
+    display: flex; gap: 8px; margin-bottom: 30px;
+    flex-wrap: wrap;
+  }
+
+  .stage-pip {
+    flex: 1; min-width: 80px;
+    padding: 10px 8px;
+    border: 1px solid rgba(0,245,255,0.15);
+    background: var(--bg2);
+    text-align: center;
+    cursor: default;
+    transition: all 0.3s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .stage-pip::after {
+    content: '';
+    position: absolute; bottom: 0; left: 0;
+    height: 2px; width: 0%;
+    background: var(--cyan);
+    transition: width 0.5s;
+  }
+
+  .stage-pip.active::after { width: 100%; }
+  .stage-pip.active {
+    border-color: var(--cyan-border);
+    background: var(--bg3);
+    box-shadow: 0 0 20px var(--cyan-glow);
+  }
+
+  .stage-pip.done {
+    border-color: rgba(57,255,20,0.3);
+  }
+  .stage-pip.done::after { width: 100%; background: var(--green); }
+
+  .pip-num {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: var(--text-dim);
+    display: block;
+    margin-bottom: 3px;
+  }
+
+  .stage-pip.active .pip-num { color: var(--cyan); }
+  .stage-pip.done .pip-num { color: var(--green); }
+
+  .pip-label {
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    display: block;
+  }
+
+  .stage-pip.active .pip-label { color: var(--text); }
+
+  /* Panels */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--cyan-border);
+    padding: 32px;
+    position: relative;
+    display: none;
+  }
+
+  .panel.active { display: block; }
+
+  .panel::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+  }
+
+  .panel-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--cyan);
+    letter-spacing: 0.12em;
+    margin-bottom: 6px;
+    text-transform: uppercase;
+  }
+
+  .panel-sub {
+    font-size: 0.78rem;
+    color: var(--text-dim);
+    margin-bottom: 28px;
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  /* Reaction Test Area */
+  .test-arena {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 30px;
+    padding: 20px 0;
+  }
+
+  .signal-container {
+    position: relative;
+    width: 200px; height: 200px;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .signal-ring {
+    position: absolute;
+    border-radius: 50%;
+    border: 1px solid rgba(0,245,255,0.2);
+    animation: ringPulse 3s ease-in-out infinite;
+  }
+
+  .signal-ring:nth-child(1) { width: 200px; height: 200px; animation-delay: 0s; }
+  .signal-ring:nth-child(2) { width: 160px; height: 160px; animation-delay: 0.5s; }
+  .signal-ring:nth-child(3) { width: 120px; height: 120px; animation-delay: 1s; }
+
+  @keyframes ringPulse {
+    0%,100% { opacity: 0.2; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(1.02); }
+  }
+
+  .signal-circle {
+    width: 80px; height: 80px;
+    border-radius: 50%;
+    background: var(--bg3);
+    border: 2px solid var(--text-dim);
+    transition: all 0.08s;
+    position: relative;
+    z-index: 2;
+    cursor: pointer;
+    box-shadow: inset 0 0 20px rgba(0,0,0,0.5);
+  }
+
+  .signal-circle.waiting {
+    border-color: var(--text-dim);
+    background: var(--bg3);
+    box-shadow: inset 0 0 20px rgba(0,0,0,0.5);
+  }
+
+  .signal-circle.ready {
+    border-color: var(--cyan);
+    background: radial-gradient(circle, rgba(0,245,255,0.3) 0%, rgba(0,100,140,0.2) 100%);
+    box-shadow: 0 0 30px rgba(0,245,255,0.6), inset 0 0 20px rgba(0,245,255,0.3);
+    animation: signalPulse 0.3s ease-out;
+  }
+
+  @keyframes signalPulse {
+    0% { transform: scale(0.9); }
+    60% { transform: scale(1.08); }
+    100% { transform: scale(1); }
+  }
+
+  .signal-circle.early {
+    border-color: var(--red);
+    background: radial-gradient(circle, var(--red-dim) 0%, transparent 100%);
+    box-shadow: 0 0 20px rgba(255,45,85,0.4);
+    animation: earlyShake 0.3s ease;
+  }
+
+  @keyframes earlyShake {
+    0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)}
+  }
+
+  .signal-circle.success {
+    border-color: var(--green);
+    background: radial-gradient(circle, rgba(57,255,20,0.2) 0%, transparent 100%);
+    box-shadow: 0 0 20px rgba(57,255,20,0.4);
+  }
+
+  .signal-status {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.15em;
+    color: var(--text-dim);
+    text-align: center;
+    min-height: 24px;
+    transition: color 0.2s;
+  }
+
+  /* Metrics row */
+  .metrics-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    width: 100%;
+    max-width: 500px;
+  }
+
+  .metric-box {
+    background: var(--bg2);
+    border: 1px solid rgba(0,245,255,0.12);
+    padding: 14px;
+    text-align: center;
+  }
+
+  .metric-val {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.2rem;
+    font-weight: 600;
+    color: var(--cyan);
+    display: block;
+    min-height: 30px;
+  }
+
+  .metric-label {
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    display: block;
+    margin-top: 4px;
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  /* Trial log */
+  .trial-log {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  .trial-chip {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    padding: 4px 8px;
+    border: 1px solid rgba(0,245,255,0.2);
+    background: var(--bg2);
+    color: var(--text-dim);
+    animation: chipAppear 0.3s ease;
+  }
+
+  @keyframes chipAppear {
+    from { opacity:0; transform: scale(0.8); }
+    to { opacity:1; transform: scale(1); }
+  }
+
+  .trial-chip.error { border-color: rgba(255,45,85,0.4); color: var(--red); }
+  .trial-chip.fast { border-color: rgba(57,255,20,0.4); color: var(--green); }
+
+  /* Progress bar */
+  .progress-track {
+    width: 100%;
+    max-width: 500px;
+    height: 4px;
+    background: var(--bg3);
+    border: 1px solid rgba(0,245,255,0.1);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--cyan-dim), var(--cyan));
+    box-shadow: 0 0 8px var(--cyan);
+    transition: width 0.4s ease;
+    width: 0%;
+  }
+
+  /* Buttons */
+  .btn-primary {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    padding: 14px 36px;
+    background: transparent;
+    border: 1px solid var(--cyan);
+    color: var(--cyan);
+    cursor: pointer;
+    text-transform: uppercase;
+    position: relative;
+    overflow: hidden;
+    transition: all 0.3s;
+    box-shadow: 0 0 20px var(--cyan-glow);
+  }
+
+  .btn-primary::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--cyan);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.3s;
+    z-index: -1;
+  }
+
+  .btn-primary:hover::before { transform: scaleX(1); }
+  .btn-primary:hover { color: var(--bg); box-shadow: 0 0 30px rgba(0,245,255,0.4); }
+  .btn-primary:disabled { opacity: 0.3; cursor: not-allowed; }
+  .btn-primary:disabled:hover::before { transform: scaleX(0); }
+  .btn-primary:disabled:hover { color: var(--cyan); }
+
+  .btn-secondary {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    padding: 10px 24px;
+    background: transparent;
+    border: 1px solid rgba(0,245,255,0.2);
+    color: var(--text-dim);
+    cursor: pointer;
+    transition: all 0.3s;
+  }
+
+  .btn-secondary:hover { border-color: var(--cyan); color: var(--cyan); }
+
+  /* Analysis panels */
+  .drift-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-bottom: 24px;
+  }
+
+  .drift-card {
+    background: var(--bg2);
+    border: 1px solid rgba(0,245,255,0.12);
+    padding: 20px;
+  }
+
+  .drift-card-title {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 12px;
+  }
+
+  .drift-compare {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    margin-bottom: 8px;
+  }
+
+  .drift-val {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.4rem;
+    font-weight: 600;
+  }
+
+  .drift-val.baseline { color: var(--text-dim); }
+  .drift-val.pressure { color: var(--cyan); }
+  .drift-val.worse { color: var(--red); }
+  .drift-val.better { color: var(--green); }
+
+  .drift-arrow {
+    font-size: 0.9rem;
+    margin-bottom: 6px;
+  }
+
+  .drift-change {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.7rem;
+    padding: 2px 8px;
+    margin-top: 6px;
+    display: inline-block;
+  }
+
+  .drift-change.neg { background: var(--red-dim); color: var(--red); border: 1px solid rgba(255,45,85,0.3); }
+  .drift-change.pos { background: rgba(57,255,20,0.1); color: var(--green); border: 1px solid rgba(57,255,20,0.3); }
+  .drift-change.neutral { background: rgba(255,149,0,0.1); color: var(--orange); border: 1px solid rgba(255,149,0,0.3); }
+
+  .drift-score-block {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg3);
+    border: 1px solid var(--cyan-border);
+    padding: 20px 28px;
+    margin-top: 20px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .drift-score-block::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+  }
+
+  .drift-score-label {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+  }
+
+  .drift-score-val {
+    font-family: 'Orbitron', monospace;
+    font-size: 2.5rem;
+    font-weight: 900;
+    text-shadow: 0 0 20px currentColor;
+  }
+
+  .drift-score-desc {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    max-width: 200px;
+    text-align: right;
+    line-height: 1.5;
+  }
+
+  /* Radar chart */
+  .radar-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+    align-items: start;
+  }
+
+  .radar-container {
+    position: relative;
+    max-width: 340px;
+  }
+
+  .profile-scores {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .profile-score-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .profile-score-name {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    width: 130px;
+    flex-shrink: 0;
+    color: var(--text-dim);
+  }
+
+  .profile-score-bar {
+    flex: 1;
+    height: 6px;
+    background: var(--bg3);
+    border: 1px solid rgba(0,245,255,0.1);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .profile-score-fill {
+    height: 100%;
+    transition: width 1s ease;
+    box-shadow: 0 0 6px currentColor;
+  }
+
+  .profile-score-num {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.8rem;
+    font-weight: 600;
+    width: 36px;
+    text-align: right;
+  }
+
+  /* AI Feedback */
+  .ai-feed-header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+
+  .ai-badge {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.6rem;
+    padding: 4px 10px;
+    border: 1px solid var(--cyan);
+    color: var(--cyan);
+    letter-spacing: 0.1em;
+    animation: badgePulse 2s ease-in-out infinite;
+  }
+
+  @keyframes badgePulse {
+    0%,100% { box-shadow: 0 0 8px var(--cyan-glow); }
+    50% { box-shadow: 0 0 16px rgba(0,245,255,0.3); }
+  }
+
+  .ai-feed-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.8rem;
+    color: var(--text);
+    letter-spacing: 0.1em;
+  }
+
+  .feedback-block {
+    background: var(--bg2);
+    border-left: 2px solid var(--cyan);
+    padding: 16px 20px;
+    margin-bottom: 12px;
+    position: relative;
+    animation: feedAppear 0.5s ease backwards;
+  }
+
+  @keyframes feedAppear {
+    from { opacity:0; transform: translateX(-10px); }
+    to { opacity:1; transform: translateX(0); }
+  }
+
+  .feedback-block:nth-child(2) { animation-delay: 0.1s; }
+  .feedback-block:nth-child(3) { animation-delay: 0.2s; }
+  .feedback-block:nth-child(4) { animation-delay: 0.3s; }
+  .feedback-block:nth-child(5) { animation-delay: 0.4s; }
+  .feedback-block:nth-child(6) { animation-delay: 0.5s; }
+
+  .feedback-block.alert { border-left-color: var(--red); }
+  .feedback-block.warn { border-left-color: var(--orange); }
+  .feedback-block.good { border-left-color: var(--green); }
+
+  .feed-type {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 6px;
+  }
+
+  .feedback-block.alert .feed-type { color: var(--red); }
+  .feedback-block.warn .feed-type { color: var(--orange); }
+  .feedback-block.good .feed-type { color: var(--green); }
+
+  .feed-text {
+    font-size: 0.85rem;
+    color: var(--text);
+    line-height: 1.6;
+  }
+
+  .reco-block {
+    background: var(--bg3);
+    border: 1px solid var(--cyan-border);
+    padding: 20px 24px;
+    margin-top: 20px;
+  }
+
+  .reco-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.7rem;
+    color: var(--cyan);
+    letter-spacing: 0.12em;
+    margin-bottom: 14px;
+    text-transform: uppercase;
+  }
+
+  .reco-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+
+  .reco-icon {
+    color: var(--cyan);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.75rem;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  .reco-text {
+    font-size: 0.82rem;
+    color: var(--text);
+    line-height: 1.5;
+  }
+
+  .reco-priority {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    padding: 1px 6px;
+    margin-left: 8px;
+    border: 1px solid;
+    display: inline;
+  }
+
+  .reco-priority.high { color: var(--red); border-color: rgba(255,45,85,0.4); }
+  .reco-priority.medium { color: var(--orange); border-color: rgba(255,149,0,0.4); }
+  .reco-priority.low { color: var(--cyan-dim); border-color: var(--cyan-border); }
+
+  /* Action buttons row */
+  .actions-row {
+    display: flex;
+    gap: 12px;
+    margin-top: 28px;
+    flex-wrap: wrap;
+  }
+
+  /* Key hint */
+  .key-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--text-dim);
+  }
+
+  .key-box {
+    display: inline-block;
+    padding: 3px 10px;
+    border: 1px solid rgba(0,245,255,0.3);
+    background: var(--bg3);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--cyan);
+    box-shadow: 0 2px 0 rgba(0,245,255,0.3);
+  }
+
+  /* Scan line effect */
+  @keyframes scanline {
+    0% { top: -10%; }
+    100% { top: 110%; }
+  }
+
+  .scanline {
+    position: fixed;
+    left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, rgba(0,245,255,0.08), transparent);
+    pointer-events: none;
+    z-index: 1000;
+    animation: scanline 8s linear infinite;
+  }
+
+  /* Countdown overlay */
+  .countdown-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(2,11,18,0.85);
+    z-index: 10;
+  }
+
+  .countdown-num {
+    font-family: 'Orbitron', monospace;
+    font-size: 5rem;
+    font-weight: 900;
+    color: var(--cyan);
+    text-shadow: 0 0 40px rgba(0,245,255,0.7);
+    animation: countPop 0.9s ease;
+  }
+
+  @keyframes countPop {
+    0% { transform: scale(1.5); opacity: 0; }
+    30% { transform: scale(1); opacity: 1; }
+    80% { transform: scale(1); opacity: 1; }
+    100% { transform: scale(0.8); opacity: 0; }
+  }
+
+  /* Intro screen */
+  .intro-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 28px;
+  }
+
+  .intro-card {
+    background: var(--bg2);
+    border: 1px solid rgba(0,245,255,0.1);
+    padding: 16px;
+    border-top: 2px solid var(--cyan);
+  }
+
+  .intro-card-num {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.4rem;
+    font-weight: 900;
+    color: var(--cyan);
+    opacity: 0.3;
+    margin-bottom: 6px;
+  }
+
+  .intro-card-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.7rem;
+    color: var(--text);
+    letter-spacing: 0.1em;
+    margin-bottom: 8px;
+  }
+
+  .intro-card-desc {
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    line-height: 1.5;
+  }
+
+  .warning-text {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.72rem;
+    color: var(--warn);
+    padding: 10px 16px;
+    border: 1px solid rgba(255,204,0,0.2);
+    background: rgba(255,204,0,0.05);
+    margin-bottom: 24px;
+  }
+
+  /* Responsive */
+  @media(max-width: 640px) {
+    .drift-grid, .radar-layout { grid-template-columns: 1fr; }
+    .intro-grid { grid-template-columns: 1fr; }
+    .metrics-row { grid-template-columns: repeat(3,1fr); }
+    .panel { padding: 20px 16px; }
+    .radar-container { max-width: 100%; }
+  }
+
+  .hidden { display: none !important; }
+  .flex-center { display: flex; align-items: center; justify-content: center; gap: 16px; }
+  .mt-16 { margin-top: 16px; }
+  .mt-24 { margin-top: 24px; }
+
+  .separator {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--cyan-border), transparent);
+    margin: 24px 0;
+  }
+
+  /* Waveform visualization */
+  .waveform {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 40px;
+    width: 100%;
+    max-width: 500px;
+  }
+
+  .wave-bar {
+    flex: 1;
+    background: var(--cyan-border);
+    border-radius: 1px;
+    transition: height 0.3s ease, background 0.3s;
+    min-height: 2px;
+  }
+
+  .wave-bar.active { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+  .wave-bar.error { background: var(--red); box-shadow: 0 0 6px var(--red); }
+  /* NeuroAdapt Response Type */
+  .rtype-hero {
+    position: relative;
+    background: var(--bg2);
+    border: 1px solid var(--cyan-border);
+    padding: 32px 36px;
+    margin-bottom: 28px;
+    overflow: hidden;
+  }
+
+  .rtype-hero::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--rtype-color, var(--cyan)), transparent);
+  }
+
+  .rtype-hero::after {
+    content: attr(data-label);
+    position: absolute;
+    right: -20px; top: 50%;
+    transform: translateY(-50%) rotate(90deg);
+    font-family: 'Orbitron', monospace;
+    font-size: 0.55rem;
+    letter-spacing: 0.3em;
+    color: rgba(0,245,255,0.06);
+    white-space: nowrap;
+    font-weight: 900;
+    pointer-events: none;
+  }
+
+  .rtype-badge {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.15em;
+    padding: 4px 12px;
+    border: 1px solid var(--rtype-color, var(--cyan));
+    color: var(--rtype-color, var(--cyan));
+    display: inline-block;
+    margin-bottom: 16px;
+    text-transform: uppercase;
+    box-shadow: 0 0 12px var(--rtype-glow, var(--cyan-glow));
+  }
+
+  .rtype-name {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.8rem;
+    font-weight: 900;
+    color: var(--rtype-color, var(--cyan));
+    text-shadow: 0 0 30px var(--rtype-glow, var(--cyan-glow));
+    letter-spacing: 0.05em;
+    margin-bottom: 14px;
+    line-height: 1.2;
+    animation: rtypeReveal 0.8s ease backwards;
+  }
+
+  @keyframes rtypeReveal {
+    from { opacity: 0; transform: translateY(12px); letter-spacing: 0.3em; }
+    to { opacity: 1; transform: translateY(0); letter-spacing: 0.05em; }
+  }
+
+  .rtype-meaning {
+    font-size: 0.9rem;
+    color: var(--text);
+    line-height: 1.7;
+    max-width: 680px;
+    border-left: 2px solid var(--rtype-color, var(--cyan));
+    padding-left: 16px;
+    animation: rtypeReveal 0.8s 0.15s ease backwards;
+  }
+
+  .rtype-score-row {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin-top: 20px;
+    flex-wrap: wrap;
+    animation: rtypeReveal 0.8s 0.25s ease backwards;
+  }
+
+  .rtype-conf {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--text-dim);
+  }
+
+  .rtype-conf span {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.85rem;
+    color: var(--rtype-color, var(--cyan));
+    font-weight: 600;
+  }
+
+  .rtype-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+
+  .rtype-card {
+    background: var(--bg2);
+    border: 1px solid rgba(0,245,255,0.1);
+    border-top: 2px solid var(--rtype-color, var(--cyan));
+    padding: 18px;
+    animation: rtypeReveal 0.6s ease backwards;
+  }
+
+  .rtype-card:nth-child(1) { animation-delay: 0.3s; }
+  .rtype-card:nth-child(2) { animation-delay: 0.42s; }
+  .rtype-card:nth-child(3) { animation-delay: 0.54s; }
+
+  .rtype-card-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.12em;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  .rtype-char-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 0.78rem;
+    color: var(--text);
+    line-height: 1.4;
+    animation: rtypeReveal 0.5s ease backwards;
+  }
+
+  .rtype-char-dot {
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: var(--rtype-color, var(--cyan));
+    flex-shrink: 0;
+    margin-top: 5px;
+    box-shadow: 0 0 6px var(--rtype-glow, var(--cyan-glow));
+  }
+
+  .rtype-implication {
+    font-size: 0.82rem;
+    color: var(--text);
+    line-height: 1.65;
+  }
+
+  .rtype-focus-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .rtype-tag {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    padding: 5px 12px;
+    border: 1px solid var(--rtype-color, var(--cyan));
+    color: var(--rtype-color, var(--cyan));
+    background: rgba(0,0,0,0.3);
+    letter-spacing: 0.06em;
+    animation: rtypeReveal 0.5s ease backwards;
+    box-shadow: 0 0 8px var(--rtype-glow, var(--cyan-glow));
+  }
+
+  .rtype-comparator {
+    margin-top: 20px;
+    background: var(--bg3);
+    border: 1px solid rgba(0,245,255,0.1);
+    padding: 16px 20px;
+  }
+
+  .rtype-comparator-title {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 12px;
+  }
+
+  .rtype-type-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .rtype-type-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    width: 200px;
+    flex-shrink: 0;
+    color: var(--text-dim);
+  }
+
+  .rtype-type-bar {
+    flex: 1;
+    height: 4px;
+    background: var(--bg2);
+    border: 1px solid rgba(0,245,255,0.08);
+    overflow: hidden;
+  }
+
+  .rtype-type-fill {
+    height: 100%;
+    transition: width 1.2s ease;
+  }
+
+  .rtype-type-score {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.65rem;
+    width: 30px;
+    text-align: right;
+  }
+
+  @media(max-width: 640px) {
+    .rtype-grid { grid-template-columns: 1fr; }
+    .rtype-name { font-size: 1.3rem; }
+  }
+  /* Export / Download */
+  .export-block {
+    background: var(--bg2);
+    border: 1px solid rgba(57,255,20,0.15);
+    border-top: 2px solid rgba(57,255,20,0.35);
+    padding: 20px 24px;
+    margin-top: 4px;
+  }
+
+  .export-block-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 4px;
+  }
+
+  .btn-download {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 20px;
+    background: transparent;
+    border: 1px solid rgba(57,255,20,0.4);
+    color: var(--green);
+    cursor: pointer;
+    transition: all 0.3s;
+    font-family: 'Exo 2', sans-serif;
+    position: relative;
+    overflow: hidden;
+    text-align: left;
+  }
+
+  .btn-download::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgba(57,255,20,0.07);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.3s;
+    z-index: 0;
+  }
+
+  .btn-download:hover::before { transform: scaleX(1); }
+  .btn-download:hover { box-shadow: 0 0 20px rgba(57,255,20,0.2); border-color: var(--green); }
+  .btn-download:active { transform: scale(0.98); }
+
+  .btn-download > * { position: relative; z-index: 1; }
+
+  .btn-download-icon {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.1rem;
+    font-weight: 900;
+    color: var(--green);
+    display: block;
+    animation: downloadBounce 2s ease-in-out infinite;
+  }
+
+  @keyframes downloadBounce {
+    0%,100% { transform: translateY(0); }
+    50% { transform: translateY(3px); }
+  }
+
+  .btn-download-label {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    display: block;
+    color: var(--green);
+  }
+
+  .btn-download-sub {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.58rem;
+    color: var(--text-dim);
+    display: block;
+    margin-top: 2px;
+    letter-spacing: 0.04em;
+  }
+
+  .btn-download-txt {
+    border-color: rgba(0,245,255,0.25);
+    color: var(--cyan-dim);
+  }
+
+  .btn-download-txt::before { background: rgba(0,245,255,0.05); }
+  .btn-download-txt:hover { box-shadow: 0 0 20px var(--cyan-glow); border-color: var(--cyan); }
+  .btn-download-txt .btn-download-icon { color: var(--cyan-dim); }
+  .btn-download-txt .btn-download-label { color: var(--cyan-dim); }
+  /* Drift Visualization */
+  .drift-viz-block {
+    margin-top: 24px;
+    background: var(--bg2);
+    border: 1px solid rgba(0,245,255,0.12);
+    padding: 20px 24px 16px;
+    position: relative;
+  }
+
+  .drift-viz-block::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(0,245,255,0.4), rgba(255,149,0,0.4), transparent);
+  }
+
+  .drift-viz-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .drift-viz-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--cyan);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .drift-viz-legend {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .dviz-leg {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    letter-spacing: 0.06em;
+  }
+
+  .dviz-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .drift-viz-wrap {
+    position: relative;
+    width: 100%;
+  }
+
+  .drift-viz-note {
+    margin-top: 14px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--text-dim);
+    line-height: 1.6;
+    border-left: 2px solid rgba(0,245,255,0.2);
+    padding-left: 12px;
+    font-style: italic;
+  }
+
+  @keyframes milvrePulse {
+    0%,100% { opacity:0.75; text-shadow:0 0 8px rgba(180,80,255,0.9),0 0 20px rgba(180,80,255,0.5),0 0 40px rgba(180,80,255,0.25); }
+    50% { opacity:1; text-shadow:0 0 12px rgba(200,100,255,1),0 0 30px rgba(180,80,255,0.8),0 0 60px rgba(180,80,255,0.4); }
+  }
+</style>
+</head>
+<body>
+
+<div class="scanline"></div>
+
+<div style="width:100%;text-align:center;padding:7px 0 6px;background:rgba(10,4,20,0.95);border-bottom:1px solid rgba(180,80,255,0.2);position:relative;z-index:10;">
+  <span style="font-family:'Share Tech Mono',monospace;font-size:0.6rem;letter-spacing:0.22em;color:rgba(200,100,255,0.75);text-shadow:0 0 8px rgba(180,80,255,0.9),0 0 20px rgba(180,80,255,0.5),0 0 40px rgba(180,80,255,0.25);animation:milvrePulse 4s ease-in-out infinite;">MILVRE_DUSZYŃSKI_STANDARD</span>
+</div>
+
+<div class="app-wrapper">
+
+  <!-- Header -->
+  <header>
+    <div class="logo-block">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#00f5ff" stroke-width="1.5">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+          <path d="M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>
+        </svg>
+      </div>
+      <div>
+        <h1>NeuroAdapt <span>AI</span></h1>
+        <div style="font-family:'Share Tech Mono',monospace;font-size:0.6rem;color:var(--text-dim);letter-spacing:0.1em;">INTERACTIVE PERFORMANCE ASSESSMENT</div>
+      </div>
+    </div>
+    <div class="header-status">
+      <div><span class="status-dot"></span>SYSTEM ACTIVE</div>
+      <div>PROTOCOL: v2.4.1</div>
+      <div id="session-id">SESSION: --</div>
+
+    </div>
+  </header>
+
+  <!-- Stage Nav -->
+  <nav class="stage-nav">
+    <div class="stage-pip active" id="pip-0">
+      <span class="pip-num">00</span>
+      <span class="pip-label">Initialize</span>
+    </div>
+    <div class="stage-pip" id="pip-1">
+      <span class="pip-num">01</span>
+      <span class="pip-label">Baseline</span>
+    </div>
+    <div class="stage-pip" id="pip-2">
+      <span class="pip-num">02</span>
+      <span class="pip-label">Pressure</span>
+    </div>
+    <div class="stage-pip" id="pip-3">
+      <span class="pip-num">03</span>
+      <span class="pip-label">Drift</span>
+    </div>
+    <div class="stage-pip" id="pip-4">
+      <span class="pip-num">04</span>
+      <span class="pip-label">Profile</span>
+    </div>
+    <div class="stage-pip" id="pip-5">
+      <span class="pip-num">05</span>
+      <span class="pip-label">Response Type</span>
+    </div>
+    <div class="stage-pip" id="pip-6">
+      <span class="pip-num">06</span>
+      <span class="pip-label">Feedback</span>
+    </div>
+  </nav>
+
+  <!-- PANEL 0: Intro -->
+  <div class="panel active" id="panel-intro">
+    <div class="panel-title">Assessment Protocol</div>
+    <div class="panel-sub">// COGNITIVE PERFORMANCE EVALUATION SYSTEM — INITIALIZE WHEN READY</div>
+
+    <div class="intro-grid">
+      <div class="intro-card">
+        <div class="intro-card-num">01</div>
+        <div class="intro-card-title">Baseline Test</div>
+        <div class="intro-card-desc">10 reaction trials under standard conditions. Establishes your cognitive baseline metrics.</div>
+      </div>
+      <div class="intro-card">
+        <div class="intro-card-num">02</div>
+        <div class="intro-card-title">Pressure Test</div>
+        <div class="intro-card-desc">15 trials with accelerated random timing. Measures performance under stress.</div>
+      </div>
+      <div class="intro-card">
+        <div class="intro-card-num">03</div>
+        <div class="intro-card-title">Drift Analysis</div>
+        <div class="intro-card-desc">Compares baseline vs pressure data. Calculates Performance Drift Score.</div>
+      </div>
+      <div class="intro-card">
+        <div class="intro-card-num">04</div>
+        <div class="intro-card-title">Performance Profile</div>
+        <div class="intro-card-desc">Radar chart mapping 5 cognitive dimensions with animated score breakdown.</div>
+      </div>
+      <div class="intro-card">
+        <div class="intro-card-num">05</div>
+        <div class="intro-card-title">Response Type</div>
+        <div class="intro-card-desc">AI classifies your cognitive pattern into one of 5 NeuroAdapt response types.</div>
+      </div>
+      <div class="intro-card">
+        <div class="intro-card-num">06</div>
+        <div class="intro-card-title">AI Feedback</div>
+        <div class="intro-card-desc">Adaptive training recommendations generated from your real assessment data.</div>
+      </div>
+    </div>
+
+    <div class="warning-text">⚠ Sit in a comfortable position. Keep one finger near the SPACEBAR or tap the signal circle. Avoid distractions during the test sequence.</div>
+
+    <div class="flex-center">
+      <button class="btn-primary" onclick="startAssessment()">INITIALIZE ASSESSMENT</button>
+    </div>
+  </div>
+
+  <!-- PANEL 1: Baseline Test -->
+  <div class="panel" id="panel-baseline">
+    <div class="panel-title">Stage 01 — Baseline Calibration</div>
+    <div class="panel-sub">// COLLECTING 10 REACTION TRIALS — PRESS SPACEBAR OR CLICK CIRCLE WHEN IT TURNS CYAN</div>
+
+    <div class="test-arena">
+      <div class="progress-track" style="width:100%;max-width:500px;">
+        <div class="progress-fill" id="baseline-progress"></div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;width:100%;max-width:500px;margin-top:-8px;">
+        <span style="font-family:'Share Tech Mono',monospace;font-size:0.6rem;color:var(--text-dim);">TRIAL <span id="baseline-trial-num">0</span> / 10</span>
+        <span class="key-hint"><span class="key-box">SPACE</span> or click circle</span>
+      </div>
+
+      <div class="signal-container">
+        <div class="signal-ring"></div>
+        <div class="signal-ring"></div>
+        <div class="signal-ring"></div>
+        <div class="signal-circle waiting" id="baseline-circle" onclick="handlePress('baseline')"></div>
+      </div>
+
+      <div class="signal-status" id="baseline-status">INITIALIZING...</div>
+
+      <div class="waveform" id="baseline-wave"></div>
+
+      <div class="metrics-row">
+        <div class="metric-box">
+          <span class="metric-val" id="baseline-last">—</span>
+          <span class="metric-label">Last Trial (ms)</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-val" id="baseline-avg">—</span>
+          <span class="metric-label">Avg RT (ms)</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-val" id="baseline-var">—</span>
+          <span class="metric-label">Variance (ms)</span>
+        </div>
+      </div>
+
+      <div class="trial-log" id="baseline-log"></div>
+    </div>
+  </div>
+
+  <!-- PANEL 2: Pressure Test -->
+  <div class="panel" id="panel-pressure">
+    <div class="panel-title">Stage 02 — Pressure Stimulus</div>
+    <div class="panel-sub">// 15 TRIALS — FASTER INTERVALS — ERRORS DETECTED</div>
+
+    <div class="test-arena">
+      <div class="progress-track" style="width:100%;max-width:500px;">
+        <div class="progress-fill" id="pressure-progress"></div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;width:100%;max-width:500px;margin-top:-8px;">
+        <span style="font-family:'Share Tech Mono',monospace;font-size:0.6rem;color:var(--text-dim);">TRIAL <span id="pressure-trial-num">0</span> / 15</span>
+        <span style="font-family:'Share Tech Mono',monospace;font-size:0.6rem;color:var(--red);">ERRORS: <span id="pressure-errors">0</span></span>
+      </div>
+
+      <div class="signal-container">
+        <div class="signal-ring"></div>
+        <div class="signal-ring"></div>
+        <div class="signal-ring"></div>
+        <div class="signal-circle waiting" id="pressure-circle" onclick="handlePress('pressure')"></div>
+      </div>
+
+      <div class="signal-status" id="pressure-status">PREPARING PRESSURE SEQUENCE...</div>
+
+      <div class="waveform" id="pressure-wave"></div>
+
+      <div class="metrics-row">
+        <div class="metric-box">
+          <span class="metric-val" id="pressure-last">—</span>
+          <span class="metric-label">Last Trial (ms)</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-val" id="pressure-avg">—</span>
+          <span class="metric-label">Avg RT (ms)</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-val" id="pressure-var">—</span>
+          <span class="metric-label">Variance (ms)</span>
+        </div>
+      </div>
+
+      <div class="trial-log" id="pressure-log"></div>
+    </div>
+  </div>
+
+  <!-- PANEL 3: Drift Analysis -->
+  <div class="panel" id="panel-drift">
+    <div class="panel-title">Stage 03 — Performance Drift Analysis</div>
+    <div class="panel-sub">// COMPARATIVE ANALYSIS: BASELINE vs PRESSURE — DRIFT DETECTION ACTIVE</div>
+
+    <div class="drift-grid" id="drift-grid"></div>
+
+    <div class="drift-score-block" id="drift-score-block">
+      <div>
+        <div class="drift-score-label">PERFORMANCE DRIFT SCORE</div>
+        <div style="font-family:'Share Tech Mono',monospace;font-size:0.65rem;color:var(--text-dim);margin-top:4px;">Higher = more degradation under pressure</div>
+      </div>
+      <div class="drift-score-val" id="drift-score-val">--</div>
+      <div class="drift-score-desc" id="drift-score-desc">—</div>
+    </div>
+
+    <!-- Live Drift Visualization -->
+    <div class="drift-viz-block">
+      <div class="drift-viz-header">
+        <div class="drift-viz-title">Live Drift Visualization</div>
+        <div class="drift-viz-legend">
+          <span class="dviz-leg"><span class="dviz-dot" style="background:#00f5ff;box-shadow:0 0 6px #00f5ff;"></span>Baseline</span>
+          <span class="dviz-leg"><span class="dviz-dot" style="background:#ff9500;box-shadow:0 0 6px #ff9500;"></span>Pressure</span>
+          <span class="dviz-leg"><span class="dviz-dot" style="background:rgba(255,45,85,0.6);box-shadow:0 0 6px rgba(255,45,85,0.5);border-radius:2px;width:14px;height:4px;"></span>Drift Zone</span>
+        </div>
+      </div>
+      <div class="drift-viz-wrap">
+        <canvas id="drift-chart" height="220"></canvas>
+      </div>
+      <div class="drift-viz-note">
+        Performance state drift is detected when execution deviates significantly from the learner's personal baseline under pressure.
+      </div>
+    </div>
+
+    <div class="actions-row">
+      <button class="btn-primary" onclick="goToStage(4)">GENERATE PROFILE →</button>
+    </div>
+  </div>
+
+  <!-- PANEL 4: Profile -->
+  <div class="panel" id="panel-profile">
+    <div class="panel-title">Stage 04 — Performance Profile</div>
+    <div class="panel-sub">// COGNITIVE DIMENSION MAPPING — RADAR ANALYSIS COMPLETE</div>
+
+    <div class="radar-layout">
+      <div class="radar-container">
+        <canvas id="radar-chart"></canvas>
+      </div>
+      <div class="profile-scores" id="profile-scores"></div>
+    </div>
+
+    <div class="actions-row">
+      <button class="btn-primary" onclick="goToStage(5)">CLASSIFY RESPONSE TYPE →</button>
+    </div>
+  </div>
+
+  <!-- PANEL 5: NeuroAdapt Response Type -->
+  <div class="panel" id="panel-responsetype">
+    <div class="panel-title">Stage 05 — NeuroAdapt Response Type</div>
+    <div class="panel-sub">// COGNITIVE CLASSIFICATION ENGINE — PATTERN RECOGNITION COMPLETE</div>
+
+    <div id="rtype-container"></div>
+
+    <div class="actions-row">
+      <button class="btn-primary" onclick="goToStage(6)">GENERATE AI FEEDBACK →</button>
+      <button class="btn-secondary" onclick="goToStage(4)">← VIEW PROFILE</button>
+    </div>
+  </div>
+
+  <!-- PANEL 6: AI Feedback -->
+  <div class="panel" id="panel-feedback">
+    <div class="panel-title">Stage 06 — AI Training Feedback</div>
+    <div class="panel-sub">// ADAPTIVE ANALYSIS ENGINE — PERSONALIZED PROTOCOL GENERATED</div>
+
+    <div class="ai-feed-header">
+      <div class="ai-badge">AI ENGINE</div>
+      <div class="ai-feed-title">Performance Diagnostic Report</div>
+    </div>
+
+    <div id="feedback-container"></div>
+
+    <div class="reco-block" id="reco-block"></div>
+
+    <div class="separator" style="margin-top:28px;"></div>
+
+    <div class="export-block">
+      <div class="export-block-header">
+        <div class="ai-badge" style="border-color:rgba(57,255,20,0.5);color:var(--green);animation:none;">DIAGNOSTIC EXPORT</div>
+        <div class="ai-feed-title" style="color:var(--text-dim);font-size:0.72rem;">NeuroAdapt Performance Report — Full session data, all metrics included</div>
+      </div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:14px;align-items:center;">
+        <button class="btn-download" onclick="downloadReport('json')" id="btn-download-json">
+          <span class="btn-download-icon">↓</span>
+          <span>
+            <span class="btn-download-label">Download NeuroAdapt Performance Report</span>
+            <span class="btn-download-sub">AI-generated performance assessment (JSON)</span>
+          </span>
+        </button>
+        <button class="btn-download btn-download-txt" onclick="downloadReport('txt')" id="btn-download-txt">
+          <span class="btn-download-icon">↓</span>
+          <span>
+            <span class="btn-download-label">Download NeuroAdapt Text Report</span>
+            <span class="btn-download-sub">Formatted plain text diagnostic summary</span>
+          </span>
+        </button>
+      </div>
+      <div id="download-confirm" style="display:none;font-family:'Share Tech Mono',monospace;font-size:0.65rem;color:var(--green);margin-top:10px;padding:8px 14px;border:1px solid rgba(57,255,20,0.25);background:rgba(57,255,20,0.05);">
+        ✓ REPORT GENERATED — CHECK YOUR DOWNLOADS FOLDER
+      </div>
+    </div>
+
+    <div class="actions-row">
+      <button class="btn-primary" onclick="restartAssessment()">↺ RUN NEW ASSESSMENT</button>
+      <button class="btn-secondary" onclick="goToStage(5)">← VIEW RESPONSE TYPE</button>
+    </div>
+  </div>
+
+</div><!-- end app-wrapper -->
+
+<script>
+// ===== STATE =====
+const state = {
+  currentStage: 0,
+  baseline: { trials: [], errors: 0 },
+  pressure: { trials: [], errors: 0 },
+  analysis: null,
+  profile: null,
+  sessionId: null,
+  sessionStart: null,
+  responseType: null,
+  feedbackData: null,
+};
+
+let testState = {
+  phase: 'idle', // idle, waiting, ready, done
+  signalTime: null,
+  timer: null,
+  trialCount: 0,
+  mode: null, // 'baseline' | 'pressure'
+};
+
+// ===== INIT =====
+document.addEventListener('DOMContentLoaded', () => {
+  state.sessionId = Math.random().toString(36).substr(2,8).toUpperCase();
+  state.sessionStart = new Date().toISOString();
+  document.getElementById('session-id').textContent = 'SESSION: ' + state.sessionId;
+  initWaveform('baseline-wave', 30);
+  initWaveform('pressure-wave', 30);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && testState.mode) {
+    e.preventDefault();
+    handlePress(testState.mode);
+  }
+});
+
+function initWaveform(id, bars) {
+  const el = document.getElementById(id);
+  el.innerHTML = '';
+  for (let i = 0; i < bars; i++) {
+    const bar = document.createElement('div');
+    bar.className = 'wave-bar';
+    bar.style.height = '4px';
+    el.appendChild(bar);
+  }
+}
+
+// ===== NAVIGATION =====
+function setStage(n) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.stage-pip').forEach((p,i) => {
+    p.classList.remove('active');
+    if (i > 0 && i < n) p.classList.add('done');
+    else p.classList.remove('done');
+  });
+  const panels = ['panel-intro','panel-baseline','panel-pressure','panel-drift','panel-profile','panel-responsetype','panel-feedback'];
+  document.getElementById(panels[n]).classList.add('active');
+  document.getElementById('pip-' + n).classList.add('active');
+  state.currentStage = n;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function goToStage(n) {
+  if (n === 3) buildDriftAnalysis();
+  if (n === 4) buildProfile();
+  if (n === 5) { if (!state.profile) buildProfile(); buildResponseType(); }
+  if (n === 6) { if (!state.profile) buildProfile(); if (!state.responseType) buildResponseType(); buildFeedback(); }
+  setStage(n);
+}
+
+// ===== TEST ENGINE =====
+function startAssessment() {
+  setStage(1);
+  setTimeout(() => startTest('baseline'), 400);
+}
+
+function startTest(mode) {
+  testState.mode = mode;
+  testState.trialCount = 0;
+  testState.phase = 'idle';
+  state[mode].trials = [];
+  state[mode].errors = 0;
+
+  const circle = document.getElementById(mode + '-circle');
+  circle.className = 'signal-circle waiting';
+  setStatus(mode, 'GET READY...');
+  updateMetrics(mode);
+
+  setTimeout(() => scheduleNextTrial(mode), 1200);
+}
+
+function scheduleNextTrial(mode) {
+  const maxTrials = mode === 'baseline' ? 10 : 15;
+  if (testState.trialCount >= maxTrials) {
+    endTest(mode);
+    return;
+  }
+
+  testState.phase = 'waiting';
+  const circle = document.getElementById(mode + '-circle');
+  circle.className = 'signal-circle waiting';
+  setStatus(mode, 'WAIT FOR SIGNAL...');
+
+  // Baseline: 1.5–3.5s | Pressure: 0.6–2.2s random
+  const minDelay = mode === 'baseline' ? 1500 : 600;
+  const maxDelay = mode === 'baseline' ? 3500 : 2200;
+  const delay = minDelay + Math.random() * (maxDelay - minDelay);
+
+  testState.timer = setTimeout(() => showSignal(mode), delay);
+}
+
+function showSignal(mode) {
+  testState.phase = 'ready';
+  testState.signalTime = performance.now();
+  const circle = document.getElementById(mode + '-circle');
+  circle.className = 'signal-circle ready';
+  setStatus(mode, '⚡ RESPOND NOW!');
+
+  // Auto-timeout
+  testState.timer = setTimeout(() => {
+    if (testState.phase === 'ready') {
+      // Missed — count as slow
+      recordTrial(mode, 800 + Math.random() * 200, false);
+    }
+  }, 1500);
+}
+
+function handlePress(mode) {
+  if (testState.mode !== mode) return;
+
+  if (testState.phase === 'waiting') {
+    // Early press — error
+    clearTimeout(testState.timer);
+    state[mode].errors++;
+    const circle = document.getElementById(mode + '-circle');
+    circle.className = 'signal-circle early';
+    setStatus(mode, '✗ TOO EARLY — PENALTY');
+    if (mode === 'pressure') {
+      document.getElementById('pressure-errors').textContent = state[mode].errors;
+    }
+
+    logTrial(mode, null, true);
+    flashWave(mode, true);
+
+    testState.phase = 'cooldown';
+    setTimeout(() => scheduleNextTrial(mode), 1000);
+    return;
+  }
+
+  if (testState.phase === 'ready') {
+    clearTimeout(testState.timer);
+    const rt = performance.now() - testState.signalTime;
+    recordTrial(mode, rt, false);
+  }
+}
+
+function recordTrial(mode, rt, isError) {
+  if (!isError) state[mode].trials.push(rt);
+  testState.trialCount++;
+
+  const maxTrials = mode === 'baseline' ? 10 : 15;
+  const circle = document.getElementById(mode + '-circle');
+  circle.className = 'signal-circle success';
+  setStatus(mode, isError ? '— MISSED —' : `✓ ${Math.round(rt)} ms`);
+
+  logTrial(mode, rt, false);
+  flashWave(mode, false, rt);
+  updateProgress(mode, testState.trialCount, maxTrials);
+  updateMetrics(mode);
+
+  testState.phase = 'cooldown';
+  setTimeout(() => scheduleNextTrial(mode), 600);
+}
+
+function endTest(mode) {
+  testState.phase = 'done';
+  testState.mode = null;
+  clearTimeout(testState.timer);
+
+  const circle = document.getElementById(mode + '-circle');
+  circle.className = 'signal-circle waiting';
+  setStatus(mode, '✓ STAGE COMPLETE');
+
+  setTimeout(() => {
+    if (mode === 'baseline') {
+      setStage(2);
+      setTimeout(() => startTest('pressure'), 800);
+    } else {
+      goToStage(3);
+    }
+  }, 1000);
+}
+
+// ===== UI HELPERS =====
+function setStatus(mode, msg) {
+  document.getElementById(mode + '-status').textContent = msg;
+}
+
+function updateProgress(mode, current, total) {
+  document.getElementById(mode + '-progress').style.width = (current/total*100) + '%';
+  document.getElementById(mode + '-trial-num').textContent = current;
+}
+
+function updateMetrics(mode) {
+  const trials = state[mode].trials;
+  if (!trials.length) return;
+  const last = trials[trials.length-1];
+  const avg = trials.reduce((a,b)=>a+b,0)/trials.length;
+  const variance = trials.length > 1 ? Math.sqrt(trials.reduce((a,b)=>a+Math.pow(b-avg,2),0)/trials.length) : 0;
+
+  document.getElementById(mode + '-last').textContent = Math.round(last);
+  document.getElementById(mode + '-avg').textContent = Math.round(avg);
+  document.getElementById(mode + '-var').textContent = Math.round(variance);
+}
+
+function logTrial(mode, rt, isError) {
+  const log = document.getElementById(mode + '-log');
+  const chip = document.createElement('div');
+  chip.className = 'trial-chip' + (isError ? ' error' : rt && rt < 250 ? ' fast' : '');
+  chip.textContent = isError ? '✗ EARLY' : (rt ? Math.round(rt) + 'ms' : '—');
+  log.appendChild(chip);
+}
+
+function flashWave(mode, isError, rt) {
+  const wave = document.getElementById(mode + '-wave');
+  const bars = wave.querySelectorAll('.wave-bar');
+  bars.forEach(bar => {
+    bar.classList.remove('active', 'error');
+    const h = isError ? 6 : Math.min(40, Math.max(4, (800 - (rt||600)) / 15));
+    const jitter = Math.random() * h;
+    bar.style.height = (h/2 + jitter) + 'px';
+    bar.classList.add(isError ? 'error' : 'active');
+    setTimeout(() => {
+      bar.classList.remove('active','error');
+      bar.style.height = '4px';
+    }, 400 + Math.random()*200);
+  });
+}
+
+// ===== ANALYSIS =====
+function calcStats(arr) {
+  if (!arr.length) return { avg: 0, variance: 0, cv: 0, min: 0, max: 0 };
+  const avg = arr.reduce((a,b)=>a+b,0)/arr.length;
+  const variance = Math.sqrt(arr.reduce((a,b)=>a+Math.pow(b-avg,2),0)/arr.length);
+  const cv = variance / avg * 100;
+  return { avg, variance, cv, min: Math.min(...arr), max: Math.max(...arr) };
+}
+
+function buildDriftAnalysis() {
+  const b = calcStats(state.baseline.trials);
+  const p = calcStats(state.pressure.trials);
+
+  const rtDrift = ((p.avg - b.avg) / b.avg * 100);
+  const varDrift = ((p.variance - b.variance) / (b.variance || 1) * 100);
+  const cvDrift = ((p.cv - b.cv) / (b.cv || 1) * 100);
+  const errRate = state.pressure.errors / 15 * 100;
+
+  // Performance Drift Score (0–100)
+  const driftScore = Math.min(100, Math.max(0,
+    Math.abs(rtDrift) * 0.35 +
+    Math.abs(varDrift) * 0.25 +
+    errRate * 1.2 +
+    Math.abs(cvDrift) * 0.2
+  ));
+
+  state.analysis = { b, p, rtDrift, varDrift, cvDrift, errRate, driftScore };
+
+  const grid = document.getElementById('drift-grid');
+  grid.innerHTML = '';
+
+  const metrics = [
+    {
+      title: 'Reaction Time',
+      bVal: Math.round(b.avg) + 'ms',
+      pVal: Math.round(p.avg) + 'ms',
+      change: rtDrift,
+      unit: '%',
+      label: 'drift',
+    },
+    {
+      title: 'Response Variance',
+      bVal: Math.round(b.variance) + 'ms',
+      pVal: Math.round(p.variance) + 'ms',
+      change: varDrift,
+      unit: '%',
+      label: 'shift',
+    },
+    {
+      title: 'Rhythm Stability (CV)',
+      bVal: b.cv.toFixed(1) + '%',
+      pVal: p.cv.toFixed(1) + '%',
+      change: cvDrift,
+      unit: '%',
+      label: 'change',
+    },
+    {
+      title: 'Error Rate',
+      bVal: '0%',
+      pVal: errRate.toFixed(0) + '%',
+      change: errRate,
+      unit: '%',
+      label: 'rate',
+    },
+  ];
+
+  metrics.forEach(m => {
+    const card = document.createElement('div');
+    card.className = 'drift-card';
+    const isNeg = m.change > 10;
+    const isPos = m.change < -5;
+    const changeClass = isNeg ? 'neg' : isPos ? 'pos' : 'neutral';
+    const arrow = isNeg ? '▲' : isPos ? '▼' : '→';
+
+    card.innerHTML = `
+      <div class="drift-card-title">${m.title}</div>
+      <div class="drift-compare">
+        <div>
+          <div style="font-family:'Share Tech Mono',monospace;font-size:0.55rem;color:var(--text-dim);margin-bottom:2px;">BASELINE</div>
+          <div class="drift-val baseline">${m.bVal}</div>
+        </div>
+        <div class="drift-arrow" style="color:var(--text-dim);">${arrow}</div>
+        <div>
+          <div style="font-family:'Share Tech Mono',monospace;font-size:0.55rem;color:var(--text-dim);margin-bottom:2px;">PRESSURE</div>
+          <div class="drift-val ${isNeg?'worse':isPos?'better':''}">${m.pVal}</div>
+        </div>
+      </div>
+      <span class="drift-change ${changeClass}">${m.change>0?'+':''}${m.change.toFixed(1)}${m.unit} ${m.label}</span>
+    `;
+    grid.appendChild(card);
+  });
+
+  // Drift score color
+  const scoreEl = document.getElementById('drift-score-val');
+  const scoreColor = driftScore > 60 ? 'var(--red)' : driftScore > 35 ? 'var(--orange)' : 'var(--green)';
+  scoreEl.style.color = scoreColor;
+  scoreEl.textContent = driftScore.toFixed(1);
+
+  const descMap = [
+    [0, 20, 'Minimal drift. High cognitive resilience under pressure.'],
+    [20, 40, 'Low drift. Minor degradation in pressure conditions.'],
+    [40, 60, 'Moderate drift. Measurable performance decline under load.'],
+    [60, 80, 'Significant drift. Notable cognitive breakdown under pressure.'],
+    [80, 101, 'Severe drift. Substantial performance degradation detected.'],
+  ];
+  const desc = descMap.find(([lo,hi]) => driftScore >= lo && driftScore < hi);
+  document.getElementById('drift-score-desc').textContent = desc ? desc[2] : '';
+
+  // Build drift visualization chart
+  buildDriftChart(state.baseline.trials, state.pressure.trials, b.avg, p.avg);
+}
+
+function buildDriftChart(baselineTrials, pressureTrials, bAvg, pAvg) {
+  // Destroy previous chart instance if any
+  if (window._driftChart) { window._driftChart.destroy(); window._driftChart = null; }
+
+  const bData = baselineTrials.map((v, i) => ({ x: i + 1, y: Math.round(v) }));
+  const pData = pressureTrials.map((v, i) => ({ x: baselineTrials.length + 1 + i, y: Math.round(v) }));
+  const allData = [...bData, ...pData];
+  const splitX = baselineTrials.length + 0.5;
+  const totalPoints = baselineTrials.length + pressureTrials.length;
+
+  // Baseline avg line across baseline range
+  const bAvgLine = baselineTrials.map((_, i) => ({ x: i + 1, y: Math.round(bAvg) }));
+  // Pressure avg line across pressure range
+  const pAvgLine = pressureTrials.map((_, i) => ({ x: baselineTrials.length + 1 + i, y: Math.round(pAvg) }));
+
+  // Drift zone fill: from split to end, between bAvg and pAvg
+  const driftFillTop = pressureTrials.map((_, i) => ({
+    x: baselineTrials.length + 1 + i,
+    y: Math.max(Math.round(bAvg), Math.round(pAvg))
+  }));
+  const driftFillBot = pressureTrials.map((_, i) => ({
+    x: baselineTrials.length + 1 + i,
+    y: Math.min(Math.round(bAvg), Math.round(pAvg))
+  }));
+
+  const ctx = document.getElementById('drift-chart').getContext('2d');
+
+  // Custom plugin: vertical split line + zone label
+  const splitLinePlugin = {
+    id: 'splitLine',
+    afterDraw(chart) {
+      const { ctx, scales: { x, y } } = chart;
+      if (!x || !y) return;
+      const xPx = x.getPixelForValue(splitX);
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(0,245,255,0.3)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(xPx, y.top);
+      ctx.lineTo(xPx, y.bottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Zone labels
+      const midB = x.getPixelForValue(Math.ceil(baselineTrials.length / 2));
+      const midP = x.getPixelForValue(baselineTrials.length + Math.ceil(pressureTrials.length / 2) + 0.5);
+      ctx.font = '500 10px Share Tech Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,245,255,0.4)';
+      ctx.fillText('BASELINE', midB, y.top + 14);
+      ctx.fillStyle = 'rgba(255,149,0,0.5)';
+      ctx.fillText('PRESSURE', midP, y.top + 14);
+
+      // Drift Zone label at split
+      if (Math.round(pAvg) > Math.round(bAvg) + 10) {
+        const driftY = y.getPixelForValue((bAvg + pAvg) / 2);
+        ctx.fillStyle = 'rgba(255,45,85,0.6)';
+        ctx.font = '500 9px Share Tech Mono, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('▶ DRIFT ZONE', xPx + 6, driftY);
+      }
+      ctx.restore();
+    }
+  };
+
+  window._driftChart = new Chart(ctx, {
+    type: 'line',
+    plugins: [splitLinePlugin],
+    data: {
+      datasets: [
+        // Baseline reaction line
+        {
+          label: 'Baseline RT',
+          data: bData,
+          borderColor: '#00f5ff',
+          backgroundColor: 'rgba(0,245,255,0.06)',
+          borderWidth: 2,
+          pointBackgroundColor: '#00f5ff',
+          pointBorderColor: '#00f5ff',
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          tension: 0.35,
+          fill: false,
+          order: 1,
+        },
+        // Pressure reaction line
+        {
+          label: 'Pressure RT',
+          data: pData,
+          borderColor: '#ff9500',
+          backgroundColor: 'rgba(255,149,0,0.06)',
+          borderWidth: 2,
+          pointBackgroundColor: '#ff9500',
+          pointBorderColor: '#ff9500',
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          tension: 0.35,
+          fill: false,
+          order: 2,
+        },
+        // Baseline average reference line
+        {
+          label: 'Baseline Avg',
+          data: bAvgLine,
+          borderColor: 'rgba(0,245,255,0.25)',
+          borderWidth: 1,
+          borderDash: [6,4],
+          pointRadius: 0,
+          tension: 0,
+          fill: false,
+          order: 3,
+        },
+        // Pressure average reference line
+        {
+          label: 'Pressure Avg',
+          data: pAvgLine,
+          borderColor: 'rgba(255,149,0,0.35)',
+          borderWidth: 1,
+          borderDash: [6,4],
+          pointRadius: 0,
+          tension: 0,
+          fill: false,
+          order: 4,
+        },
+      ]
+    },
+    options: {
+      responsive: true,
+      animation: { duration: 1000, easing: 'easeInOutQuart' },
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: {
+          type: 'linear',
+          min: 1,
+          max: totalPoints,
+          grid: { color: 'rgba(0,245,255,0.05)', drawBorder: false },
+          ticks: {
+            color: '#4a7a8a',
+            font: { family: 'Share Tech Mono', size: 9 },
+            stepSize: 1,
+            callback: v => Number.isInteger(v) ? `T${v}` : '',
+          },
+          border: { color: 'rgba(0,245,255,0.1)' },
+        },
+        y: {
+          grid: { color: 'rgba(0,245,255,0.05)', drawBorder: false },
+          ticks: {
+            color: '#4a7a8a',
+            font: { family: 'Share Tech Mono', size: 9 },
+            callback: v => v + 'ms',
+          },
+          border: { color: 'rgba(0,245,255,0.1)' },
+        }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: 'rgba(6,21,32,0.95)',
+          borderColor: 'rgba(0,245,255,0.2)',
+          borderWidth: 1,
+          titleColor: '#00f5ff',
+          bodyColor: '#c8e8f0',
+          titleFont: { family: 'Share Tech Mono', size: 10 },
+          bodyFont: { family: 'Share Tech Mono', size: 10 },
+          callbacks: {
+            title: items => `Trial ${items[0].parsed.x}`,
+            label: item => {
+              if (item.dataset.label.includes('Avg')) return null;
+              return ` ${item.dataset.label}: ${item.parsed.y}ms`;
+            },
+          },
+          filter: item => !item.dataset.label.includes('Avg'),
+        }
+      }
+    }
+  });
+}
+
+function buildProfile() {
+  const { b, p, rtDrift, varDrift, cvDrift, errRate, driftScore } = state.analysis;
+
+  // Score each dimension 0–100 (higher = better)
+  // Reactivity: scaled so 200ms=100, 600ms=0 (broader range, no hard floor at 150ms)
+  const reactivity = Math.max(0, Math.min(100, 100 - (b.avg - 200) / 4));
+  const stability = Math.max(0, Math.min(100, 100 - b.cv * 1.5));
+  const pressureSensitivity = Math.max(0, Math.min(100, 100 - driftScore));
+  const cognitiveControl = Math.max(0, Math.min(100, 100 - errRate * 3 - Math.abs(rtDrift) * 0.3));
+  const consistency = Math.max(0, Math.min(100, 100 - Math.max(0, varDrift) * 0.4 - Math.max(0, cvDrift) * 0.3));
+
+  state.profile = { reactivity, stability, pressureSensitivity, cognitiveControl, consistency };
+
+  const dims = [
+    { name: 'Reactivity', val: reactivity, color: '#00f5ff' },
+    { name: 'Stability', val: stability, color: '#39ff14' },
+    { name: 'Pressure Sensitivity', val: pressureSensitivity, color: '#ff9500' },
+    { name: 'Cognitive Control', val: cognitiveControl, color: '#ff2d55' },
+    { name: 'Consistency', val: consistency, color: '#bf5fff' },
+  ];
+
+  // Radar chart — destroy previous instance if exists
+  if (window._radarChart) { window._radarChart.destroy(); window._radarChart = null; }
+  const ctx = document.getElementById('radar-chart').getContext('2d');
+  window._radarChart = new Chart(ctx, {
+    type: 'radar',
+    data: {
+      labels: dims.map(d => d.name),
+      datasets: [{
+        data: dims.map(d => d.val),
+        backgroundColor: 'rgba(0,245,255,0.08)',
+        borderColor: '#00f5ff',
+        borderWidth: 2,
+        pointBackgroundColor: '#00f5ff',
+        pointBorderColor: '#00f5ff',
+        pointRadius: 4,
+        pointHoverRadius: 6,
+      }]
+    },
+    options: {
+      animation: { duration: 1200, easing: 'easeInOutQuart' },
+      scales: {
+        r: {
+          beginAtZero: true,
+          max: 100,
+          ticks: { display: false, stepSize: 25 },
+          grid: { color: 'rgba(0,245,255,0.08)' },
+          angleLines: { color: 'rgba(0,245,255,0.1)' },
+          pointLabels: {
+            color: '#4a7a8a',
+            font: { family: 'Share Tech Mono', size: 10 },
+          }
+        }
+      },
+      plugins: {
+        legend: { display: false },
+      }
+    }
+  });
+
+  // Score bars
+  const scoresEl = document.getElementById('profile-scores');
+  scoresEl.innerHTML = '';
+  dims.forEach((d, i) => {
+    const grade = d.val >= 80 ? 'ELITE' : d.val >= 65 ? 'STRONG' : d.val >= 45 ? 'AVERAGE' : d.val >= 25 ? 'WEAK' : 'POOR';
+    const row = document.createElement('div');
+    row.className = 'profile-score-row';
+    row.innerHTML = `
+      <div class="profile-score-name">${d.name.toUpperCase()}</div>
+      <div class="profile-score-bar">
+        <div class="profile-score-fill" style="width:0%;background:${d.color};color:${d.color};" data-target="${d.val}"></div>
+      </div>
+      <div class="profile-score-num" style="color:${d.color}">${Math.round(d.val)}</div>
+    `;
+    scoresEl.appendChild(row);
+    setTimeout(() => {
+      row.querySelector('.profile-score-fill').style.width = d.val + '%';
+    }, 100 + i * 100);
+  });
+}
+
+// ===== RESPONSE TYPE CLASSIFICATION =====
+function classifyResponseType() {
+  const { b, p, rtDrift, varDrift, cvDrift, errRate, driftScore } = state.analysis;
+  const { reactivity, stability, pressureSensitivity, cognitiveControl, consistency } = state.profile;
+
+  // Score each type (0–100 match confidence)
+  const scores = {};
+
+  // 1. Stable Performer: fast baseline, low drift, low errors, high control
+  scores['stable'] =
+    Math.max(0, (reactivity - 50) * 0.5) +
+    Math.max(0, (100 - driftScore) * 0.4) +
+    Math.max(0, (cognitiveControl - 50) * 0.4) +
+    Math.max(0, (stability - 50) * 0.3) +
+    Math.max(0, errRate < 5 ? 20 : errRate < 15 ? 8 : 0);
+
+  // 2. Pressure-Sensitive: decent baseline but high RT drift, high cv drift, low pressure sensitivity
+  scores['pressure_sensitive'] =
+    Math.max(0, rtDrift * 0.8) +
+    Math.max(0, cvDrift * 0.5) +
+    Math.max(0, (100 - pressureSensitivity) * 0.4) +
+    Math.max(0, driftScore * 0.3);
+
+  // 3. Impulsive Responder: high error rate, reduced cognitive control
+  scores['impulsive'] =
+    Math.max(0, errRate * 2.2) +
+    Math.max(0, (100 - cognitiveControl) * 0.6) +
+    Math.max(0, varDrift > 30 ? varDrift * 0.4 : 0);
+
+  // 4. Adaptive Responder: moderate drift but decent control, moderate variance
+  scores['adaptive'] =
+    Math.max(0, driftScore > 20 && driftScore < 60 ? (50 - Math.abs(driftScore - 40)) * 1.0 : 0) +
+    Math.max(0, cognitiveControl > 40 && cognitiveControl < 75 ? 25 : 0) +
+    Math.max(0, consistency > 35 ? consistency * 0.3 : 0) +
+    Math.max(0, errRate < 20 ? 15 : 0);
+
+  // 5. High-Variability Performer: high variance/CV in both phases, unstable rhythm
+  scores['high_variability'] =
+    Math.max(0, b.cv * 1.2) +
+    Math.max(0, p.cv * 0.8) +
+    Math.max(0, b.variance > 60 ? b.variance * 0.4 : 0) +
+    Math.max(0, (100 - stability) * 0.5) +
+    Math.max(0, (100 - consistency) * 0.4);
+
+  // Find winner
+  const total = Object.values(scores).reduce((a,b) => a+b, 0) || 1;
+  const norm = {};
+  for (const k in scores) norm[k] = Math.min(100, (scores[k] / total) * 100 * 1.8);
+
+  const winner = Object.entries(scores).sort((a,b) => b[1]-a[1])[0][0];
+  const confidence = Math.min(98, Math.round((scores[winner] / total) * 100 * 2.2));
+
+  return { winner, confidence, norm };
+}
+
+function buildResponseType() {
+  if (!state.analysis || !state.profile) {
+    console.error('buildResponseType: missing state.analysis or state.profile');
+    return;
+  }
+  try {
+    const classification = classifyResponseType();
+    state.responseType = classification;
+  const { b, p, rtDrift, errRate, driftScore } = state.analysis;
+
+  const types = {
+    stable: {
+      name: 'Stable Performer',
+      color: '#39ff14',
+      glow: 'rgba(57,255,20,0.15)',
+      badge: 'TYPE-01 // STABLE',
+      meaning: `Your results demonstrate fast, consistent baseline reactions combined with strong resilience under pressure. Performance metrics remain coherent across both test phases with minimal degradation in timing, rhythm, or cognitive control.`,
+      characteristics: [
+        'Fast and reliable baseline reaction time',
+        'Low performance drift under pressure conditions',
+        'Strong inhibitory control — minimal impulsive errors',
+        'Consistent response rhythm across trials',
+        'High cognitive resilience to temporal stress',
+      ],
+      implication: 'This performer type excels in environments requiring sustained precision under load. Calm task execution is a natural strength. Suitable for high-stakes time-critical environments without additional pressure conditioning.',
+      focus: ['Maintenance drills', 'Advanced timing precision', 'Dual-task integration', 'Peak load optimization'],
+    },
+    pressure_sensitive: {
+      name: 'Pressure-Sensitive Performer',
+      color: '#ff9500',
+      glow: 'rgba(255,149,0,0.15)',
+      badge: 'TYPE-02 // PRESSURE-SENSITIVE',
+      meaning: `Strong baseline capability was recorded, but performance stability deteriorates significantly when temporal pressure increases. Reaction timing slows and rhythm destabilizes under accelerated stimulus conditions, suggesting a cognitive bottleneck under load.`,
+      characteristics: [
+        'Good baseline response speed and consistency',
+        `Elevated reaction time drift under pressure (+${rtDrift.toFixed(0)}%)`,
+        'Reduced rhythm stability during high-tempo sequences',
+        'Preserved inhibitory control in low-pressure conditions',
+        'Increased variability coefficient during pressure phase',
+      ],
+      implication: 'This learner performs well in calm conditions but requires gradual pressure adaptation training to bridge the gap between baseline and stress-condition performance. Systematic exposure to escalating pressure is the primary development vector.',
+      focus: ['Pressure exposure drills', 'Rhythm stabilization', 'Response cadence control', 'Stress inoculation training'],
+    },
+    impulsive: {
+      name: 'Impulsive Responder',
+      color: '#ff2d55',
+      glow: 'rgba(255,45,85,0.15)',
+      badge: 'TYPE-03 // IMPULSIVE',
+      meaning: `Assessment data indicates a tendency toward premature motor responses, particularly under accelerated stimulus timing. Early-press error rate exceeds baseline thresholds, signaling reduced inhibitory control when cognitive urgency increases.`,
+      characteristics: [
+        `Early-response error rate of ${errRate.toFixed(0)}% recorded`,
+        'Reduced inhibitory control under time pressure',
+        'Tendency to anticipate rather than react to signals',
+        'Elevated response variability during pressure phase',
+        'Cognitive urgency overriding precision mechanisms',
+      ],
+      implication: 'Impulsive responders benefit most from deliberate inhibition training and go/no-go paradigms. The priority is developing the ability to withhold responses until the correct stimulus appears, even under time stress.',
+      focus: ['Go/no-go task training', 'Inhibitory control exercises', 'Response delay conditioning', 'Accuracy-over-speed protocols'],
+    },
+    adaptive: {
+      name: 'Adaptive Responder',
+      color: '#bf5fff',
+      glow: 'rgba(191,95,255,0.15)',
+      badge: 'TYPE-04 // ADAPTIVE',
+      meaning: `Results show moderate performance drift under pressure, but with preserved cognitive control and reasonable recovery potential. This profile suggests the ability to partially compensate for stress-induced degradation, though performance consistency has room for improvement.`,
+      characteristics: [
+        `Moderate performance drift score (${driftScore.toFixed(1)})`,
+        'Partial rhythm preservation under pressure',
+        'Adequate inhibitory control maintained',
+        'Moderate baseline reaction time with manageable variance',
+        'Responsive to feedback — adaptive recovery pattern present',
+      ],
+      implication: 'Adaptive responders have strong development potential. With targeted training, this profile can shift toward Stable Performer classification. The key is building automaticity in pressure response routines to reduce reliance on conscious compensation.',
+      focus: ['Consistency drills', 'Adaptive pacing protocols', 'Progressive pressure loading', 'Reaction automaticity training'],
+    },
+    high_variability: {
+      name: 'High-Variability Performer',
+      color: '#00f5ff',
+      glow: 'rgba(0,245,255,0.15)',
+      badge: 'TYPE-05 // HIGH-VARIABILITY',
+      meaning: `Assessment reveals high response variance and unstable timing rhythm across both test phases. Reaction intervals fluctuate significantly trial-to-trial, suggesting inconsistent attentional engagement or irregular motor timing patterns.`,
+      characteristics: [
+        `High within-session response variance (baseline CV: ${b.cv.toFixed(1)}%)`,
+        'Unstable reaction rhythm across trial sequences',
+        'Inconsistent attentional engagement patterns',
+        'Unpredictable performance floor and ceiling',
+        'High sensitivity to inter-trial interval variation',
+      ],
+      implication: 'High-variability performers require rhythm-focused conditioning to build temporal consistency. Training should emphasize regular cadence over raw speed, using metronome-based drills and feedback mechanisms to narrow the variance range.',
+      focus: ['Rhythm stabilization drills', 'Metronome-paced training', 'Consistency over speed', 'Attentional anchoring exercises'],
+    },
+  };
+
+  const t = types[winner] || types['adaptive'];  // fallback safety
+  const container = document.getElementById('rtype-container');
+  container.innerHTML = '';
+
+  // Inject CSS variable for color theming
+  container.style.setProperty('--rtype-color', t.color);
+  container.style.setProperty('--rtype-glow', t.glow);
+
+  // Hero block
+  const hero = document.createElement('div');
+  hero.className = 'rtype-hero';
+  hero.setAttribute('data-label', t.name.toUpperCase());
+  hero.style.setProperty('--rtype-color', t.color);
+  hero.style.setProperty('--rtype-glow', t.glow);
+  hero.innerHTML = `
+    <div class="rtype-badge" style="--rtype-color:${t.color};box-shadow:0 0 12px ${t.glow};">${t.badge}</div>
+    <div class="rtype-name" style="color:${t.color};text-shadow:0 0 30px ${t.glow};">${t.name}</div>
+    <div class="rtype-meaning">${t.meaning}</div>
+    <div class="rtype-score-row">
+      <div class="rtype-conf">CLASSIFICATION CONFIDENCE <span style="color:${t.color}">${confidence}%</span></div>
+      <div class="rtype-conf">DRIFT SCORE <span style="color:${t.color}">${driftScore.toFixed(1)}</span></div>
+      <div class="rtype-conf">ERROR RATE <span style="color:${t.color}">${errRate.toFixed(0)}%</span></div>
+    </div>
+  `;
+  container.appendChild(hero);
+
+  // Three-column cards
+  const grid = document.createElement('div');
+  grid.className = 'rtype-grid';
+  grid.style.setProperty('--rtype-color', t.color);
+
+  // Card 1: Key Characteristics
+  const c1 = document.createElement('div');
+  c1.className = 'rtype-card';
+  c1.style.setProperty('--rtype-color', t.color);
+  c1.innerHTML = `<div class="rtype-card-title">Key Characteristics</div>`;
+  t.characteristics.forEach((ch, i) => {
+    const item = document.createElement('div');
+    item.className = 'rtype-char-item';
+    item.style.animationDelay = (0.35 + i * 0.08) + 's';
+    item.innerHTML = `<div class="rtype-char-dot" style="background:${t.color};box-shadow:0 0 6px ${t.glow};"></div><span>${ch}</span>`;
+    c1.appendChild(item);
+  });
+  grid.appendChild(c1);
+
+  // Card 2: Training Implication
+  const c2 = document.createElement('div');
+  c2.className = 'rtype-card';
+  c2.style.setProperty('--rtype-color', t.color);
+  c2.innerHTML = `
+    <div class="rtype-card-title">Training Implication</div>
+    <div class="rtype-implication">${t.implication}</div>
+  `;
+  grid.appendChild(c2);
+
+  // Card 3: Suggested Focus
+  const c3 = document.createElement('div');
+  c3.className = 'rtype-card';
+  c3.style.setProperty('--rtype-color', t.color);
+  c3.innerHTML = `<div class="rtype-card-title">Suggested Focus</div><div class="rtype-focus-tags">`;
+  t.focus.forEach((f, i) => {
+    c3.querySelector('.rtype-focus-tags').innerHTML += `<div class="rtype-tag" style="border-color:${t.color};color:${t.color};box-shadow:0 0 8px ${t.glow};animation-delay:${0.55+i*0.07}s;">${f}</div>`;
+  });
+  grid.appendChild(c3);
+  container.appendChild(grid);
+
+  // Type comparator — show all 5 match scores
+  const allTypes = [
+    { key: 'stable', label: 'Stable Performer', color: '#39ff14' },
+    { key: 'pressure_sensitive', label: 'Pressure-Sensitive', color: '#ff9500' },
+    { key: 'impulsive', label: 'Impulsive Responder', color: '#ff2d55' },
+    { key: 'adaptive', label: 'Adaptive Responder', color: '#bf5fff' },
+    { key: 'high_variability', label: 'High-Variability', color: '#00f5ff' },
+  ];
+
+  const comp = document.createElement('div');
+  comp.className = 'rtype-comparator';
+  comp.innerHTML = `<div class="rtype-comparator-title">// TYPE MATCH ANALYSIS — ALL PROFILES</div>`;
+
+  allTypes.forEach(at => {
+    const score = Math.round(norm[at.key]);
+    const isWinner = at.key === winner;
+    const row = document.createElement('div');
+    row.className = 'rtype-type-row';
+    row.innerHTML = `
+      <div class="rtype-type-label" style="color:${isWinner ? at.color : ''};font-weight:${isWinner?'600':'400'};">${isWinner ? '▸ ' : ''}${at.label}</div>
+      <div class="rtype-type-bar">
+        <div class="rtype-type-fill" style="width:0%;background:${at.color};box-shadow:0 0 6px ${at.color};opacity:${isWinner?'1':'0.45'};" data-target="${score}"></div>
+      </div>
+      <div class="rtype-type-score" style="color:${isWinner ? at.color : 'var(--text-dim)'};">${score}</div>
+    `;
+    comp.appendChild(row);
+  });
+
+  container.appendChild(comp);
+
+  // Animate bars
+  setTimeout(() => {
+    comp.querySelectorAll('.rtype-type-fill').forEach(bar => {
+      bar.style.width = bar.getAttribute('data-target') + '%';
+    });
+  }, 200);
+
+  } catch(err) {
+    console.error('buildResponseType error:', err);
+    const container = document.getElementById('rtype-container');
+    if (container) container.innerHTML = `<div style="color:var(--red);font-family:'Share Tech Mono',monospace;padding:20px;">Classification error: ${err.message}</div>`;
+  }
+}
+
+function buildFeedback() {
+  if (!state.analysis || !state.profile) return;
+  const { b, p, rtDrift, varDrift, cvDrift, errRate, driftScore } = state.analysis;
+  const { reactivity, stability, pressureSensitivity, cognitiveControl, consistency } = state.profile;
+
+  const container = document.getElementById('feedback-container');
+  container.innerHTML = '';
+
+  const feedbacks = [];
+
+  // Reaction time
+  if (rtDrift > 30) {
+    feedbacks.push({ type: 'alert', cat: 'REACTION TIME ANALYSIS', text: `Reaction timing slowed by ${rtDrift.toFixed(0)}% under pressure. This indicates significant temporal processing degradation when cognitive load increases.` });
+  } else if (rtDrift > 10) {
+    feedbacks.push({ type: 'warn', cat: 'REACTION TIME ANALYSIS', text: `Moderate slowing detected — ${rtDrift.toFixed(0)}% increase in reaction time under pressure. Within acceptable threshold but warrants attention.` });
+  } else if (rtDrift < -5) {
+    feedbacks.push({ type: 'good', cat: 'REACTION TIME ANALYSIS', text: `Exceptional response — reaction time improved under pressure by ${Math.abs(rtDrift).toFixed(0)}%. Strong pressure-activated focus response detected.` });
+  } else {
+    feedbacks.push({ type: 'good', cat: 'REACTION TIME ANALYSIS', text: `Reaction time remained stable under pressure (${rtDrift.toFixed(1)}% drift). Excellent temporal consistency demonstrated.` });
+  }
+
+  // Rhythm stability
+  if (cvDrift > 40) {
+    feedbacks.push({ type: 'alert', cat: 'RHYTHM BREAKDOWN DETECTED', text: `Significant rhythm destabilization under pressure. Response variability coefficient increased by ${cvDrift.toFixed(0)}%, indicating loss of motor timing regularity.` });
+  } else if (cvDrift > 15) {
+    feedbacks.push({ type: 'warn', cat: 'RHYTHM STABILITY', text: `Mild rhythm disruption detected (${cvDrift.toFixed(0)}% shift in variability). Minor timing inconsistencies emerged during pressure phase.` });
+  } else {
+    feedbacks.push({ type: 'good', cat: 'RHYTHM STABILITY', text: `Rhythm maintained well under pressure. Coefficient of variation shift was minimal (${cvDrift.toFixed(1)}%), indicating strong motor timing stability.` });
+  }
+
+  // Error rate
+  if (errRate > 25) {
+    feedbacks.push({ type: 'alert', cat: 'IMPULSE CONTROL FAILURE', text: `Error rate of ${errRate.toFixed(0)}% indicates significant impulsive premature responses. Pressure is compromising inhibitory control mechanisms.` });
+  } else if (errRate > 10) {
+    feedbacks.push({ type: 'warn', cat: 'IMPULSE CONTROL', text: `${errRate.toFixed(0)}% early-response error rate suggests mild impulsivity under pressure. Inhibitory control under stress needs development.` });
+  } else if (errRate > 0) {
+    feedbacks.push({ type: 'good', cat: 'IMPULSE CONTROL', text: `Low error rate (${errRate.toFixed(0)}%) maintained under pressure. Cognitive inhibition functioning well in most trials.` });
+  } else {
+    feedbacks.push({ type: 'good', cat: 'IMPULSE CONTROL — PERFECT', text: `Zero early-response errors recorded. Exceptional cognitive inhibition and impulse control under pressure conditions.` });
+  }
+
+  // Drift score summary
+  if (driftScore > 60) {
+    feedbacks.push({ type: 'alert', cat: 'PERFORMANCE DRIFT DETECTED', text: `Overall Performance Drift Score of ${driftScore.toFixed(1)} indicates substantial cognitive degradation under pressure. Systematic training intervention recommended.` });
+  } else if (driftScore > 30) {
+    feedbacks.push({ type: 'warn', cat: 'MODERATE DRIFT NOTED', text: `Performance Drift Score: ${driftScore.toFixed(1)}. Moderate degradation present. Targeted conditioning can close the gap between baseline and pressure performance.` });
+  } else {
+    feedbacks.push({ type: 'good', cat: 'HIGH PRESSURE RESILIENCE', text: `Performance Drift Score: ${driftScore.toFixed(1)}. Minimal cognitive degradation under pressure — strong neurological stress adaptation demonstrated.` });
+  }
+
+  feedbacks.forEach((f, i) => {
+    const block = document.createElement('div');
+    block.className = `feedback-block ${f.type}`;
+    block.style.animationDelay = (i * 0.12) + 's';
+    block.innerHTML = `<div class="feed-type">${f.cat}</div><div class="feed-text">${f.text}</div>`;
+    container.appendChild(block);
+  });
+
+  // Recommendations
+  const recoBlock = document.getElementById('reco-block');
+  const recos = [];
+
+  if (driftScore > 40) recos.push({ priority: 'high', text: 'Rhythm stabilization training: metronome-paced reaction drills with progressive speed increases.' });
+  if (rtDrift > 20) recos.push({ priority: 'high', text: 'Pressure adaptation protocol: repeated high-tempo reaction sequences with rest/performance ratio tracking.' });
+  if (errRate > 15) recos.push({ priority: 'high', text: 'Inhibitory control exercises: go/no-go task training to improve impulsive response suppression.' });
+  if (stability < 50) recos.push({ priority: 'medium', text: 'Response consistency work: variability reduction drills with real-time feedback loops.' });
+  if (reactivity < 50) recos.push({ priority: 'medium', text: 'Baseline reactivity improvement: stimulus anticipation training and attentional focusing exercises.' });
+  if (cognitiveControl < 60) recos.push({ priority: 'medium', text: 'Cognitive control strengthening: dual-task paradigms under increasing cognitive load.' });
+  if (pressureSensitivity > 70) recos.push({ priority: 'low', text: 'Maintain current stress-response conditioning — performance under pressure is strong.' });
+  if (!recos.length) recos.push({ priority: 'low', text: 'All metrics within high-performance range. Continue current training regimen and reassess monthly.' });
+
+  recoBlock.innerHTML = `<div class="reco-title">// RECOMMENDED TRAINING FOCUS</div>`;
+  recos.forEach(r => {
+    const item = document.createElement('div');
+    item.className = 'reco-item';
+    item.innerHTML = `
+      <div class="reco-icon">▸</div>
+      <div class="reco-text">${r.text} <span class="reco-priority ${r.priority}">${r.priority.toUpperCase()}</span></div>
+    `;
+    recoBlock.appendChild(item);
+  });
+
+  // Persist for export
+  state.feedbackData = { feedbacks, recos };
+}
+
+// ===== REPORT EXPORT =====
+function buildReportData() {
+  const { b, p, rtDrift, varDrift, cvDrift, errRate, driftScore } = state.analysis;
+  const { reactivity, stability, pressureSensitivity, cognitiveControl, consistency } = state.profile;
+  const { winner, confidence } = state.responseType;
+  const { feedbacks, recos } = state.feedbackData;
+
+  const typeNames = {
+    stable: 'Stable Performer',
+    pressure_sensitive: 'Pressure-Sensitive Performer',
+    impulsive: 'Impulsive Responder',
+    adaptive: 'Adaptive Responder',
+    high_variability: 'High-Variability Performer',
+  };
+
+  const typeMeanings = {
+    stable: 'Fast, consistent baseline with strong resilience under pressure. Minimal performance degradation across both test phases.',
+    pressure_sensitive: 'Strong baseline capability, but performance stability decreases significantly under pressure conditions.',
+    impulsive: 'Higher early-error rate and reduced inhibitory control under pressure. Tendency to anticipate rather than react to signals.',
+    adaptive: 'Moderate drift under pressure with preserved cognitive control and demonstrated recovery potential.',
+    high_variability: 'High response variance and unstable timing rhythm across trials. Inconsistent attentional engagement patterns.',
+  };
+
+  const typeCharacteristics = {
+    stable: ['Fast and reliable baseline reaction time', 'Low performance drift under pressure', 'Strong inhibitory control', 'Consistent response rhythm', 'High cognitive resilience'],
+    pressure_sensitive: ['Good baseline response speed', `Elevated reaction time drift (+${rtDrift.toFixed(0)}%)`, 'Reduced rhythm stability under pressure', 'Preserved inhibitory control in calm conditions', 'Increased variability coefficient under load'],
+    impulsive: [`Early-response error rate: ${errRate.toFixed(0)}%`, 'Reduced inhibitory control under pressure', 'Tendency to anticipate signals', 'Elevated response variability', 'Cognitive urgency overriding precision'],
+    adaptive: [`Moderate drift score (${driftScore.toFixed(1)})`, 'Partial rhythm preservation under pressure', 'Adequate inhibitory control maintained', 'Moderate baseline reaction time', 'Adaptive recovery pattern present'],
+    high_variability: [`High baseline response variance (CV: ${b.cv.toFixed(1)}%)`, 'Unstable timing rhythm across trials', 'Inconsistent attentional engagement', 'Unpredictable performance range', 'High sensitivity to interval variation'],
+  };
+
+  const typeImplications = {
+    stable: 'Excels in high-stakes time-critical environments. Suitable for sustained precision tasks without additional pressure conditioning.',
+    pressure_sensitive: 'Requires gradual pressure adaptation training. Systematic exposure to escalating pressure is the primary development vector.',
+    impulsive: 'Benefits most from inhibitory control training and go/no-go paradigms. Priority: withholding responses until correct stimulus appears.',
+    adaptive: 'Strong development potential. Targeted training can shift profile toward Stable Performer classification.',
+    high_variability: 'Requires rhythm-focused conditioning. Metronome-based drills and feedback mechanisms to narrow variance range.',
+  };
+
+  return {
+    section1_session: {
+      sessionId: state.sessionId,
+      timestamp: state.sessionStart,
+      completedAt: new Date().toISOString(),
+      protocol: 'NeuroAdapt AI v2.4.1',
+      completionStatus: 'COMPLETE',
+      totalTrials: state.baseline.trials.length + state.pressure.trials.length,
+    },
+    section2_baseline: {
+      averageReactionTime_ms: Math.round(b.avg),
+      variance_ms: Math.round(b.variance),
+      coefficientOfVariation_pct: parseFloat(b.cv.toFixed(2)),
+      minRT_ms: Math.round(b.min),
+      maxRT_ms: Math.round(b.max),
+      trialsCompleted: state.baseline.trials.length,
+      rawTrials_ms: state.baseline.trials.map(t => Math.round(t)),
+    },
+    section3_pressure: {
+      averageReactionTime_ms: Math.round(p.avg),
+      variance_ms: Math.round(p.variance),
+      coefficientOfVariation_pct: parseFloat(p.cv.toFixed(2)),
+      minRT_ms: Math.round(p.min),
+      maxRT_ms: Math.round(p.max),
+      trialsCompleted: state.pressure.trials.length,
+      earlyResponseErrors: state.pressure.errors,
+      errorRate_pct: parseFloat(errRate.toFixed(2)),
+      rawTrials_ms: state.pressure.trials.map(t => Math.round(t)),
+    },
+    section4_performanceDrift: {
+      reactionTimeDrift_pct: parseFloat(rtDrift.toFixed(2)),
+      varianceDrift_pct: parseFloat(varDrift.toFixed(2)),
+      rhythmStabilityChange_pct: parseFloat(cvDrift.toFixed(2)),
+      performanceDriftScore: parseFloat(driftScore.toFixed(2)),
+      driftClassification:
+        driftScore > 60 ? 'SEVERE' :
+        driftScore > 40 ? 'SIGNIFICANT' :
+        driftScore > 20 ? 'MODERATE' : 'MINIMAL',
+    },
+    section5_performanceProfile: {
+      reactivity: Math.round(reactivity),
+      stability: Math.round(stability),
+      pressureSensitivity: Math.round(pressureSensitivity),
+      cognitiveControl: Math.round(cognitiveControl),
+      consistency: Math.round(consistency),
+      overallGrade:
+        (reactivity + stability + pressureSensitivity + cognitiveControl + consistency) / 5 >= 70 ? 'STRONG' :
+        (reactivity + stability + pressureSensitivity + cognitiveControl + consistency) / 5 >= 50 ? 'AVERAGE' : 'DEVELOPING',
+    },
+    section6_responseType: {
+      responseType: typeNames[winner] || winner,
+      classificationConfidence_pct: confidence,
+      shortExplanation: typeMeanings[winner] || '',
+      keyCharacteristics: typeCharacteristics[winner] || [],
+      trainingImplication: typeImplications[winner] || '',
+    },
+    section7_aiFeedback: {
+      diagnosticFindings: feedbacks.map(f => ({
+        severity: f.type === 'alert' ? 'HIGH' : f.type === 'warn' ? 'MEDIUM' : 'POSITIVE',
+        category: f.cat,
+        finding: f.text,
+      })),
+      trainingRecommendations: recos.map(r => ({
+        priority: r.priority.toUpperCase(),
+        recommendation: r.text,
+      })),
+    },
+  };
+}
+
+function downloadReport(format) {
+  if (!state.analysis || !state.profile || !state.responseType || !state.feedbackData) {
+    alert('Report not ready. Please complete the full assessment first.');
+    return;
+  }
+
+  const data = buildReportData();
+  const sid = state.sessionId || 'UNKNOWN';
+
+  if (format === 'json') {
+    const json = JSON.stringify(data, null, 2);
+    triggerDownload(`neuroadapt_assessment_report_${sid}.json`, json, 'application/json');
+  } else {
+    const txt = buildTextReport(data, sid);
+    triggerDownload(`neuroadapt_assessment_report_${sid}.txt`, txt, 'text/plain');
+  }
+
+  const confirm = document.getElementById('download-confirm');
+  confirm.style.display = 'block';
+  setTimeout(() => confirm.style.display = 'none', 4000);
+}
+
+function triggerDownload(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function buildTextReport(d, sid) {
+  const line = (char = '─', len = 60) => char.repeat(len);
+  const sec = (n, title) => `\n${line()}\n  SECTION ${n} — ${title}\n${line()}\n`;
+  const field = (label, val, unit = '') => `  ${label.padEnd(36)} ${val}${unit ? ' ' + unit : ''}`;
+
+  const s1 = d.section1_session;
+  const s2 = d.section2_baseline;
+  const s3 = d.section3_pressure;
+  const s4 = d.section4_performanceDrift;
+  const s5 = d.section5_performanceProfile;
+  const s6 = d.section6_responseType;
+  const s7 = d.section7_aiFeedback;
+
+  let out = '';
+  out += `${'═'.repeat(60)}\n`;
+  out += `  NEUROADAPT AI — PERFORMANCE ASSESSMENT REPORT\n`;
+  out += `${'═'.repeat(60)}\n`;
+
+  out += sec(1, 'SESSION INFO');
+  out += field('Session ID:', s1.sessionId) + '\n';
+  out += field('Started:', new Date(s1.timestamp).toLocaleString()) + '\n';
+  out += field('Completed:', new Date(s1.completedAt).toLocaleString()) + '\n';
+  out += field('Protocol:', s1.protocol) + '\n';
+  out += field('Status:', s1.completionStatus) + '\n';
+  out += field('Total Trials:', s1.totalTrials) + '\n';
+
+  out += sec(2, 'BASELINE METRICS');
+  out += field('Average Reaction Time:', s2.averageReactionTime_ms, 'ms') + '\n';
+  out += field('Response Variance:', s2.variance_ms, 'ms') + '\n';
+  out += field('Coefficient of Variation:', s2.coefficientOfVariation_pct, '%') + '\n';
+  out += field('Min RT:', s2.minRT_ms, 'ms') + '\n';
+  out += field('Max RT:', s2.maxRT_ms, 'ms') + '\n';
+  out += field('Trials Completed:', s2.trialsCompleted) + '\n';
+  out += `\n  Trial Sequence (ms): ${s2.rawTrials_ms.join(', ')}\n`;
+
+  out += sec(3, 'PRESSURE METRICS');
+  out += field('Average Reaction Time:', s3.averageReactionTime_ms, 'ms') + '\n';
+  out += field('Response Variance:', s3.variance_ms, 'ms') + '\n';
+  out += field('Coefficient of Variation:', s3.coefficientOfVariation_pct, '%') + '\n';
+  out += field('Min RT:', s3.minRT_ms, 'ms') + '\n';
+  out += field('Max RT:', s3.maxRT_ms, 'ms') + '\n';
+  out += field('Trials Completed:', s3.trialsCompleted) + '\n';
+  out += field('Early-Response Errors:', s3.earlyResponseErrors) + '\n';
+  out += field('Error Rate:', s3.errorRate_pct, '%') + '\n';
+  out += `\n  Trial Sequence (ms): ${s3.rawTrials_ms.join(', ')}\n`;
+
+  out += sec(4, 'PERFORMANCE DRIFT');
+  out += field('Reaction Time Drift:', s4.reactionTimeDrift_pct, '%') + '\n';
+  out += field('Variance Drift:', s4.varianceDrift_pct, '%') + '\n';
+  out += field('Rhythm Stability Change:', s4.rhythmStabilityChange_pct, '%') + '\n';
+  out += field('Performance Drift Score:', s4.performanceDriftScore) + '\n';
+  out += field('Drift Classification:', s4.driftClassification) + '\n';
+
+  out += sec(5, 'PERFORMANCE PROFILE');
+  out += field('Reactivity:', s5.reactivity, '/ 100') + '\n';
+  out += field('Stability:', s5.stability, '/ 100') + '\n';
+  out += field('Pressure Sensitivity:', s5.pressureSensitivity, '/ 100') + '\n';
+  out += field('Cognitive Control:', s5.cognitiveControl, '/ 100') + '\n';
+  out += field('Consistency:', s5.consistency, '/ 100') + '\n';
+  out += field('Overall Grade:', s5.overallGrade) + '\n';
+
+  out += sec(6, 'NEUROADAPT RESPONSE TYPE');
+  out += `  Response Type: ${s6.responseType}\n`;
+  out += `  Confidence: ${s6.classificationConfidence_pct}%\n\n`;
+  out += `  Meaning:\n  ${s6.shortExplanation}\n\n`;
+  out += `  Key Characteristics:\n`;
+  s6.keyCharacteristics.forEach(c => { out += `    • ${c}\n`; });
+  out += `\n  Training Implication:\n  ${s6.trainingImplication}\n`;
+
+  out += sec(7, 'AI TRAINING FEEDBACK');
+  out += `  DIAGNOSTIC FINDINGS:\n\n`;
+  s7.diagnosticFindings.forEach((f, i) => {
+    out += `  [${f.severity}] ${f.category}\n`;
+    out += `  ${f.finding}\n\n`;
+  });
+  out += `  TRAINING RECOMMENDATIONS:\n\n`;
+  s7.trainingRecommendations.forEach(r => {
+    out += `  [${r.priority}] ${r.recommendation}\n`;
+  });
+
+  out += `\n${'═'.repeat(60)}\n`;
+  out += `  Generated by NeuroAdapt AI — Session ${sid}\n`;
+  out += `  ${new Date().toLocaleString()}\n`;
+  out += `${'═'.repeat(60)}\n`;
+
+  return out;
+}
+
+function restartAssessment() {
+  state.baseline = { trials: [], errors: 0 };
+  state.pressure = { trials: [], errors: 0 };
+  state.analysis = null;
+  state.profile = null;
+  state.responseType = null;
+  state.feedbackData = null;
+  state.sessionId = Math.random().toString(36).substr(2,8).toUpperCase();
+  state.sessionStart = new Date().toISOString();
+  testState = { phase: 'idle', signalTime: null, timer: null, trialCount: 0, mode: null };
+
+  // Reset UI
+  ['baseline','pressure'].forEach(m => {
+    document.getElementById(m+'-progress').style.width = '0%';
+    document.getElementById(m+'-trial-num').textContent = '0';
+    document.getElementById(m+'-log').innerHTML = '';
+    document.getElementById(m+'-last').textContent = '—';
+    document.getElementById(m+'-avg').textContent = '—';
+    document.getElementById(m+'-var').textContent = '—';
+    document.getElementById(m+'-circle').className = 'signal-circle waiting';
+    initWaveform(m+'-wave', 30);
+  });
+  document.getElementById('pressure-errors').textContent = '0';
+  document.getElementById('rtype-container').innerHTML = '';
+  document.getElementById('download-confirm').style.display = 'none';
+  document.getElementById('session-id').textContent = 'SESSION: ' + state.sessionId;
+
+  setStage(0);
+}
+</script>
+</body>
+</html>
